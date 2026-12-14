@@ -74,7 +74,11 @@ Error generating stack: `+l.message+`
   <script>
   (function () {
     var MATCHES_SHEET_ID = "1GLjBDrfXnq4w9051inWWnCBZLGpTIneBhfKeq2I7J3U";
-
+    // Leave SQUAD_SHEET_ID equal to MATCHES_SHEET_ID to use a "Squad" tab in the same Google Sheet,
+    // or paste a different Google Sheet ID if you prefer a separate spreadsheet.
+    var SQUAD_SHEET_ID = MATCHES_SHEET_ID;
+    var SQUAD_SHEET_NAME = "Squad";
+    
     function findToggleButton() {
       return Array.prototype.find.call(document.querySelectorAll("button"), function (b) {
         return (
@@ -164,7 +168,186 @@ Error generating stack: `+l.message+`
       if (r) return "bg-amber-500/15 text-amber-400";
       return "";
     }
+    var ROLE_CLASSES = {
+      batsman: "bg-[#1A2E52]/80 text-[#6CA8FF] border-[#2A4A7A]/50",
+      bowler: "bg-[#2B2316]/80 text-[#FFC166] border-[#4A3B1F]/50",
+      "all-rounder": "bg-[#132A1E]/80 text-[#6EE7A0] border-[#1F4A2F]/50",
+      wicketkeeper: "bg-[#261A33]/80 text-[#C4A6FF] border-[#3D2A52]/50",
+    };
+    function escapeHtml(str) {
+      return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
 
+    function getRoleClass(role) {
+      var key = (role || "").trim().toLowerCase().replace(/\s+/g, "");
+      if (key === "allrounder" || key === "all-rounder") return ROLE_CLASSES["all-rounder"];
+      if (key === "wicketkeeper" || key === "wicket-keeper") return ROLE_CLASSES.wicketkeeper;
+      if (ROLE_CLASSES[key]) return ROLE_CLASSES[key];
+      return "bg-white/[0.06] text-white/70 border-white/[0.10]";
+    }
+
+    function makeInitials(fullName) {
+      var parts = (fullName || "").trim().split(/\s+/).filter(Boolean);
+      if (!parts.length) return "";
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    }
+
+    function updateSquadCounts(count) {
+      var countStr = String(count);
+
+      var about = document.getElementById("about");
+      if (about) {
+        about.querySelectorAll("span").forEach(function (el) {
+          if (/^\d+\s+seasoned players$/i.test(el.textContent.trim())) {
+            el.textContent = countStr + " seasoned players";
+          }
+        });
+        about.querySelectorAll("div").forEach(function (el) {
+          if (el.children.length === 0 && el.textContent.trim().toUpperCase() === "VETERANS" && el.previousElementSibling) {
+            el.previousElementSibling.textContent = countStr;
+          }
+        });
+      }
+
+      var squadSection = document.getElementById("squad");
+      if (squadSection) {
+        squadSection.querySelectorAll("div").forEach(function (el) {
+          if (el.children.length === 0 && /^\d+\s+PLAYERS\s+•/i.test(el.textContent.trim())) {
+            el.textContent = el.textContent.replace(/^\s*\d+/, countStr);
+          }
+        });
+      }
+
+      var contact = document.getElementById("contact");
+      if (contact) {
+        contact.querySelectorAll("div").forEach(function (el) {
+          if (el.children.length === 0 && /•\s*\d+\s+Players$/i.test(el.textContent.trim())) {
+            el.textContent = el.textContent.replace(/\d+\s+Players\s*$/i, countStr + " Players");
+          }
+        });
+      }
+    }
+    function renderSquad(players) {
+      var squadSection = document.getElementById("squad");
+      if (!squadSection) return;
+      var grid = squadSection.querySelector(".grid");
+      if (!grid) return;
+
+      grid.innerHTML = players
+        .map(function (p) {
+          var isLeft = p.battingHand.toLowerCase().indexOf("left") !== -1;
+          var dotClass = isLeft ? "bg-amber-300" : "bg-white/50";
+          var handTextClass = isLeft ? "text-amber-200" : "text-white/70";
+          var roleClass = getRoleClass(p.role);
+          var jerseyNum = p.jerseyNumber !== "" ? "#" + escapeHtml(p.jerseyNumber) : "";
+
+          return (
+            '<div class="group relative rounded-[22px] border border-white/[0.08] bg-gradient-to-b from-[#121C2F] to-[#0A111E] p-5 md:p-[22px] overflow-hidden transition-all duration-300 hover:border-[#3B82F6]/30 hover:shadow-[0_0_50px_-18px_rgba(59,130,246,0.6)] hover:-translate-y-[1px]">' +
+            (jerseyNum
+              ? '<div class="absolute top-4 right-4 h-7 min-w-[34px] px-2 rounded-full bg-white/[0.06] border border-white/[0.10] flex items-center justify-center text-[11px] font-bold tracking-wide text-white/80 backdrop-blur">' + jerseyNum + "</div>"
+              : "") +
+            '<div class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/[0.12] to-transparent"></div>' +
+            '<div class="flex items-start gap-3.5">' +
+            '<div class="relative h-[56px] w-[56px] shrink-0 rounded-full bg-gradient-to-br from-[#21365F] to-[#0D1628] border border-white/[0.10] flex items-center justify-center shadow-[inset_0_1px_1px_rgba(255,255,255,0.15)]">' +
+            '<span class="text-[16px] font-black tracking-wide text-white/90">' + escapeHtml(p.initials) + "</span>" +
+            '<div class="absolute inset-0 rounded-full bg-gradient-to-tr from-white/10 to-transparent opacity-60"></div>' +
+            "</div>" +
+            '<div class="min-w-0 pt-0.5">' +
+            '<div class="text-[14.5px] font-bold leading-[1.2] tracking-tight truncate pr-8">' + escapeHtml(p.fullName) + "</div>" +
+            '<div class="mt-2 inline-flex rounded-full border px-2.5 py-1 text-[10px] font-bold tracking-[0.08em] ' + roleClass + '">' + escapeHtml(p.role.toUpperCase()) + "</div>" +
+            "</div>" +
+            "</div>" +
+            '<div class="mt-5 grid grid-cols-2 gap-2.5">' +
+            '<div class="rounded-[12px] bg-[#070B14]/70 border border-white/[0.06] px-3 py-2.5">' +
+            '<div class="text-[9px] tracking-[0.16em] text-white/35 font-semibold">JERSEY NAME</div>' +
+            '<div class="mt-1 text-[13px] font-semibold text-white/85 truncate">' + escapeHtml(p.jerseyName) + "</div>" +
+            "</div>" +
+            '<div class="rounded-[12px] bg-[#070B14]/70 border border-white/[0.06] px-3 py-2.5">' +
+            '<div class="text-[9px] tracking-[0.16em] text-white/35 font-semibold">BATTING HAND</div>' +
+            '<div class="mt-1 flex items-center gap-1.5">' +
+            '<span class="h-1.5 w-1.5 rounded-full ' + dotClass + '"></span>' +
+            '<span class="text-[12px] font-medium ' + handTextClass + '">' + escapeHtml(p.battingHand) + "</span>" +
+            "</div>" +
+            "</div>" +
+            "</div>" +
+            '<div class="pointer-events-none absolute -bottom-10 left-1/2 h-24 w-[80%] -translate-x-1/2 rounded-full bg-[#3B82F6]/20 blur-[22px] opacity-0 group-hover:opacity-100 transition-opacity duration-500"></div>' +
+            "</div>"
+          );
+        })
+        .join("");
+
+      updateSquadCounts(players.length);
+    }
+
+    function loadSquadFromSheet() {
+      if (!SQUAD_SHEET_ID || SQUAD_SHEET_ID.indexOf("YOUR_") === 0) return;
+
+      var url =
+        "https://docs.google.com/spreadsheets/d/" +
+        SQUAD_SHEET_ID +
+        "/gviz/tq?tqx=out:json" +
+        (SQUAD_SHEET_NAME ? "&sheet=" + encodeURIComponent(SQUAD_SHEET_NAME) : "");
+
+      fetch(url)
+        .then(function (r) { return r.text(); })
+        .then(function (text) {
+          var jsonText = text.substring(text.indexOf("{"), text.lastIndexOf("}") + 1);
+          var data = JSON.parse(jsonText);
+          if (!data.table || !data.table.cols || !data.table.rows) return;
+
+          var cols = data.table.cols;
+          var rows = data.table.rows;
+
+          var nameIdx = findColumnIndex(cols, ["full name", "fullname", "name", "player", "player name"]);
+          if (nameIdx < 0) return;
+
+          var roleIdx = findColumnIndex(cols, ["role", "position"]);
+          var numIdx = findColumnIndex(cols, ["jersey number", "jerseynumber", "jersey #", "number", "#"]);
+          var jerseyNameIdx = findColumnIndex(cols, ["jersey name", "jerseyname", "nickname"]);
+          var initialsIdx = findColumnIndex(cols, ["initials", "avatar"]);
+          var handIdx = findColumnIndex(cols, ["batting hand", "battinghand", "batting", "hand"]);
+
+          function cellVal(row, idx) {
+            if (idx < 0 || !row.c || !row.c[idx]) return "";
+            var cell = row.c[idx];
+            if (cell.v != null && cell.v !== "") return String(cell.v).trim();
+            if (cell.f != null && cell.f !== "") return String(cell.f).trim();
+            return "";
+          }
+
+          var players = rows
+            .map(function (row) {
+              var fullName = cellVal(row, nameIdx);
+              if (!fullName) return null;
+              var role = cellVal(row, roleIdx) || "All-Rounder";
+              var jerseyNumber = cellVal(row, numIdx);
+              var jerseyName = cellVal(row, jerseyNameIdx) || fullName.split(/\s+/)[0];
+              var initials = cellVal(row, initialsIdx) || makeInitials(fullName);
+              var battingHand = cellVal(row, handIdx) || "Right-handed";
+              return {
+                fullName: fullName,
+                role: role,
+                jerseyNumber: jerseyNumber,
+                jerseyName: jerseyName,
+                initials: initials,
+                battingHand: battingHand,
+              };
+            })
+            .filter(Boolean);
+
+          if (players.length > 0) {
+            renderSquad(players);
+          }
+        })
+        .catch(function () {});
+    }
+    
     function addMatchesSection() {
       var footer = document.getElementById("contact");
       if (!footer || document.getElementById("matches")) return;
@@ -276,6 +459,7 @@ Error generating stack: `+l.message+`
 
     function init() {
       fixStickyHeaderBug();
+      loadSquadFromSheet();
       addMatchesSection();
       addSponsorSection();
       syncNavLinks();
